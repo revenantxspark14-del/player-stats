@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Player stats finder</title>
+<meta name="theme-color" content="#0d7a4d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div>
+      <h1>Player stats finder</h1>
+      <p class="lead">Choose your Google Sheets, type a player, and get that player's row from every sheet with a combined total.</p>
+    </div>
+    <div class="authbox">
+      <button id="auth" type="button" class="primary" disabled>Sign in with Google</button>
+      <span id="who" class="hint">Not signed in.</span>
+    </div>
+  </header>
+
+  <section id="setup" hidden class="warnbox">
+    <h2>One-time setup needed</h2>
+    <p>This copy has no Google Client ID yet. Open <code>public/js/config.js</code>, paste your Client ID, and publish again. The README walks through it in five steps.</p>
+  </section>
+
+  <section aria-labelledby="s1">
+    <h2 id="s1">1. Your sheets <span id="count" class="chip"></span></h2>
+    <div class="row">
+      <button id="choose" type="button" class="primary">Choose sheets</button>
+    </div>
+
+    <div id="picker" hidden class="picker">
+      <label for="pq">Search your Google Drive sheets by name</label>
+      <input id="pq" type="text" placeholder="e.g. Season" autocomplete="off">
+      <ul id="plist" class="checks"></ul>
+      <div class="row">
+        <button id="more" type="button" hidden>Show more</button>
+        <button id="done" type="button" class="primary">Done</button>
+      </div>
+    </div>
+
+    <ul id="sel" class="src"></ul>
+
+    <h3>Limit what is read</h3>
+    <div class="row top-align">
+      <div class="field"><label for="range">Only read this range</label><input id="range" type="text" placeholder="e.g. A1:I40" autocomplete="off"></div>
+      <div class="field"><label for="tabs">Only these tabs</label><input id="tabs" type="text" placeholder="e.g. Stats, Season 2" autocomplete="off"></div>
+    </div>
+    <label class="check"><input id="first" type="checkbox" checked> Read only the first table on each tab (skips a second table such as per 90 stats)</label>
+    <p class="hint">The range applies to every tab. Leave range and tabs empty to read whole tabs.</p>
+    <p class="hint err" id="rangeNote"></p>
+  </section>
+
+  <section aria-labelledby="s2">
+    <h2 id="s2">2. Find a player</h2>
+    <form id="form" class="row grow">
+      <input id="q" type="text" placeholder="e.g. Olmo" autocomplete="off" aria-label="Player name">
+      <button class="primary" type="submit" id="go">Search all sheets</button>
+      <button type="button" id="reload" title="Read every sheet again from Google">Reload sheets</button>
+    </form>
+    <p class="hint err" id="status" role="status"></p>
+    <div id="out"><p class="empty">Choose your sheets, then search.</p></div>
+  </section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
