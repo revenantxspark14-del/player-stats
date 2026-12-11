@@ -51,9 +51,10 @@
     <div class="row top-align">
       <div class="field"><label for="range">Only read this range</label><input id="range" type="text" placeholder="e.g. A1:I40" autocomplete="off"></div>
       <div class="field"><label for="tabs">Only these tabs</label><input id="tabs" type="text" placeholder="e.g. Stats, Season 2" autocomplete="off"></div>
+      <div class="field"><label for="awards">Awards start at column</label><input id="awards" type="text" placeholder="J" maxlength="2" autocomplete="off"></div>
     </div>
     <label class="check"><input id="first" type="checkbox" checked> Read only the first table on each tab (skips a second table such as per 90 stats)</label>
-    <p class="hint">The range applies to every tab. Leave range and tabs empty to read whole tabs.</p>
+    <p class="hint">The range applies to every tab. Leave range and tabs empty to read whole tabs. Awards are read from the start column to the right, on every tab, and the range above never affects them. Clear that box to turn awards off.</p>
     <p class="hint err" id="rangeNote"></p>
   </section>
 

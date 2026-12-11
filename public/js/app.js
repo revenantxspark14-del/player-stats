@@ -1,4 +1,4 @@
-import { searchTables, RANGE_RE, rangeStartRow } from "./parse.js";
+import { searchTables, searchAwards, RANGE_RE, rangeStartRow, collator } from "./parse.js";
 import * as G from "./google.js";
 
 const $ = id => document.getElementById(id);
@@ -20,7 +20,7 @@ function store(op, k, v) {
 /* ---------- state ---------- */
 const selected = new Map(); // id -> {id, name}
 const data = new Map(); // id -> {label, status, msg, tables}
-const cfg = { range: "", tabs: [], firstOnly: true };
+const cfg = { range: "", tabs: [], firstOnly: true, awardsFrom: "J" };
 let pickerToken = "";
 
 function loadState() {
@@ -32,6 +32,7 @@ function loadState() {
     $("range").value = c.range || "";
     $("tabs").value = c.tabs || "";
     $("first").checked = c.firstOnly !== false;
+    $("awards").value = c.awardsFrom !== undefined ? c.awardsFrom : "J";
   } catch (e) {}
   readCfg(false);
 }
@@ -45,8 +46,10 @@ function readCfg(invalidate) {
   cfg.range = bad ? "" : r;
   cfg.tabs = $("tabs").value.split(",").map(s => s.trim()).filter(Boolean);
   cfg.firstOnly = $("first").checked;
+  const af = $("awards").value.trim().toUpperCase();
+  cfg.awardsFrom = /^[A-Z]{1,2}$/.test(af) ? af : "";
   $("rangeNote").textContent = bad ? "“" + r + "” isn't a valid range. Use a form like A1:I40 or A:I. Whole tabs are read until it is fixed." : "";
-  store("set", "ps.cfg", JSON.stringify({ range: $("range").value, tabs: $("tabs").value, firstOnly: cfg.firstOnly }));
+  store("set", "ps.cfg", JSON.stringify({ range: $("range").value, tabs: $("tabs").value, firstOnly: cfg.firstOnly, awardsFrom: $("awards").value }));
   if (invalidate) {
     data.clear();
     renderSelected();
@@ -138,7 +141,7 @@ function renderSelected() {
   const ul = $("sel");
   ul.replaceChildren();
   if (!selected.size) ul.append(h("li", { class: "empty" }, "No sheets chosen yet."));
-  selected.forEach(s => {
+  [...selected.values()].sort((a, b) => collator.compare(a.name, b.name)).forEach(s => {
     const d = data.get(s.id);
     const chip = !d ? h("span", { class: "chip" }, "Not read yet")
       : d.status === "ok" ? h("span", { class: "chip ok" }, d.tables.length + " tab" + (d.tables.length === 1 ? "" : "s") + " read")
@@ -164,7 +167,7 @@ async function loadOne(s) {
   renderSelected();
   try {
     const r = await G.readSheet(s.id, cfg, rangeStartRow(cfg.range));
-    data.set(s.id, { label: r.title, status: "ok", tables: r.tables });
+    data.set(s.id, { label: r.title, status: "ok", tables: r.tables, awards: r.awards });
     if (r.title !== s.name) {
       s.name = r.title;
       saveSelected();
@@ -193,11 +196,35 @@ async function loadAll(force) {
   if (authErr) $("status").textContent = "Your Google session ended. Press Search again to sign in.";
 }
 
+function renderAwards(out, awards, q, sheetsOk) {
+  if (!cfg.awardsFrom || !sheetsOk) return;
+  out.append(h("h2", { class: "awh" }, "Awards"));
+  if (!awards.length) {
+    out.append(h("p", { class: "empty" }, "No award matched “" + q + "”."));
+    return;
+  }
+  const sheetCount = new Set(awards.map(a => a.sheet)).size;
+  out.append(h("p", { class: "summary" }, awards.length + " award" + (awards.length === 1 ? "" : "s") + " in " + sheetCount + " sheet" + (sheetCount === 1 ? "" : "s")));
+  const counts = new Map();
+  awards.forEach(a => counts.set(a.award, (counts.get(a.award) || 0) + 1));
+  const chips = h("div", { class: "chips" });
+  [...counts].sort((a, b) => b[1] - a[1] || collator.compare(a[0], b[0])).forEach(([k, n]) => chips.append(h("span", { class: "chip ok" }, k + " ×" + n)));
+  out.append(chips);
+  const tbl = h("table", { class: "awt" }, h("thead", null, h("tr", null, ...["Sheet", "Competition", "Award", "Winner"].map(x => h("th", null, x)))));
+  const body = h("tbody");
+  awards.forEach(a =>
+    body.append(h("tr", null, h("td", null, a.sheet, h("span", { class: "sub" }, a.tab + " · row " + a.rowNo)), h("td", null, a.section), h("td", null, a.award), h("td", null, a.winner)))
+  );
+  tbl.append(body);
+  out.append(h("div", { class: "scroll" }, tbl));
+}
+
 function render(q) {
   const out = $("out");
   out.replaceChildren();
   const sources = [...selected.values()].map(s => ({ label: (data.get(s.id) || {}).label || s.name, ...(data.get(s.id) || { status: "idle", tables: [] }) }));
   const { results, notes, sheetsOk, sheetsHit, total } = searchTables(sources, q, { firstOnly: cfg.firstOnly });
+  const awards = searchAwards(sources, q);
 
   if (!results.length) {
     out.append(h("p", { class: "empty" }, sheetsOk ? "No row matched “" + q + "” in " + sheetsOk + " sheet" + (sheetsOk === 1 ? "" : "s") + "." : "No sheet could be read."));
@@ -230,6 +257,7 @@ function render(q) {
     out.append(h("div", { class: "scroll" }, tbl));
     out.append(h("p", { class: "hint" }, "GA per game is worked out from the totals (goals + assists ÷ games), not averaged across sheets. A row is flagged if the sheet's own G:A disagrees with goals + assists."));
   }
+  renderAwards(out, awards, q, sheetsOk);
   if (notes.length) {
     const box = h("div", { class: "notes" });
     notes.forEach(n => box.append(h("div", { class: "note" + (n.bad ? " bad" : "") }, n.text)));
@@ -257,7 +285,7 @@ $("form").addEventListener("submit", e => {
   run(false);
 });
 $("reload").onclick = () => run(true);
-["range", "tabs", "first"].forEach(id => $(id).addEventListener("change", () => readCfg(true)));
+["range", "tabs", "first", "awards"].forEach(id => $(id).addEventListener("change", () => readCfg(true)));
 
 /* ---------- start ---------- */
 loadState();

@@ -69,13 +69,13 @@ async function api(url) {
   return res.json();
 }
 
-/** One page of the user's spreadsheets, newest first. */
+/** One page of the user's spreadsheets, A-Z by name (numbers in natural order). */
 export async function listSheets({ query = "", pageToken = "" } = {}) {
   let q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
   if (query.trim()) q += " and name contains '" + query.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
   const p = new URLSearchParams({
     q,
-    orderBy: "modifiedTime desc",
+    orderBy: "name_natural",
     pageSize: "50",
     fields: "nextPageToken,files(id,name,modifiedTime)",
     supportsAllDrives: "true",
@@ -89,6 +89,7 @@ export async function listSheets({ query = "", pageToken = "" } = {}) {
  * Reads every wanted tab of one spreadsheet in two requests.
  * cfg.range: optional A1 range such as "A1:I40", applied to every tab.
  * cfg.tabs: optional list of tab names to read. Empty means all tabs.
+ * cfg.awardsFrom: first column of the awards area, such as "J". Empty turns awards off.
  */
 export async function readSheet(id, cfg, startRow) {
   const meta = await api(
@@ -101,17 +102,28 @@ export async function readSheet(id, cfg, startRow) {
     tabs = tabs.filter(t => want.includes(t.toLowerCase()));
     if (!tabs.length) throw new Error("None of the tabs you listed exist in this sheet.");
   }
-  const ranges = tabs.map(t => {
-    const q = "'" + t.replace(/'/g, "''") + "'";
-    return cfg.range ? q + "!" + cfg.range : q;
-  });
-  const qs = ranges.map(r => "ranges=" + encodeURIComponent(r)).join("&");
-  const data = await api(
-    "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(id) + "/values:batchGet?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE&" + qs
-  );
+  const quote = t => "'" + t.replace(/'/g, "''") + "'";
+  const ranges = tabs.map(t => (cfg.range ? quote(t) + "!" + cfg.range : quote(t)));
+  const base = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(id) + "/values:batchGet?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE&";
+  const data = await api(base + ranges.map(r => "ranges=" + encodeURIComponent(r)).join("&"));
   const vr = data.valueRanges || [];
+
+  // Awards sit to the right of the stats table. They are read in a separate request, so a tab
+  // with no columns that far right can never break the stats.
+  let awards = [];
+  if (cfg.awardsFrom) {
+    try {
+      const ar = tabs.map(t => quote(t) + "!" + cfg.awardsFrom + ":ZZ");
+      const ad = await api(base + ar.map(r => "ranges=" + encodeURIComponent(r)).join("&"));
+      const avr = ad.valueRanges || [];
+      awards = tabs.map((tab, i) => ({ tab, rows: (avr[i] && avr[i].values) || [] }));
+    } catch (e) {
+      if (e instanceof AuthError) throw e;
+    }
+  }
   return {
     title,
     tables: tabs.map((tab, i) => ({ tab, off: startRow, rows: (vr[i] && vr[i].values) || [] })),
+    awards,
   };
 }

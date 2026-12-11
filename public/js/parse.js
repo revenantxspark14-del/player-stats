@@ -8,6 +8,9 @@ export const num = v => {
   return isFinite(n) ? n : 0;
 };
 
+/** A-Z order that also sorts numbers naturally ("Season 2" before "Season 10"). */
+export const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 export const RANGE_RE = /^([A-Za-z]{1,3})(\d*)(?::([A-Za-z]{1,3})(\d*))?$/;
 
 /** Zero-based index of the first row of an A1 range such as "A5:I40" (0 when no row is given). */
@@ -88,7 +91,8 @@ export function searchTables(sources, query, opts = {}) {
   let sheetsOk = 0;
   let sheetsHit = 0;
 
-  for (const s of sources) {
+  const ordered = [...sources].sort((a, b) => collator.compare(a.label, b.label));
+  for (const s of ordered) {
     if (s.status !== "ok") continue;
     sheetsOk++;
     let hit = false;
@@ -114,7 +118,7 @@ export function searchTables(sources, query, opts = {}) {
     if (perTab[k] > 1) notes.push({ text: `“${k}”: ${perTab[k]} rows matched this name. All are listed and all are added to the total.` });
   }
   if (names.size > 1) notes.unshift({ text: `More than one player name matched: ${[...names.keys()].join(", ")}. Type a fuller name if these are different people.` });
-  for (const s of sources) if (s.status === "error") notes.push({ bad: true, text: `“${s.label}”: ${s.msg}` });
+  for (const s of ordered) if (s.status === "error") notes.push({ bad: true, text: `“${s.label}”: ${s.msg}` });
 
   return { results, notes, sheetsOk, sheetsHit, total: summarize(results) };
 }
@@ -126,4 +130,53 @@ export function summarize(results) {
   );
   const ga = t.goals + t.assists;
   return { ...t, ga, gaPerGame: t.games ? ga / t.games : null };
+}
+
+/* ---------- awards ---------- */
+
+/** "AWARDS (Carabao Cup)" -> "Carabao Cup", "AWARDS" -> "Main", "COMMUNITY SHIELD FINAL" stays as written. */
+export function sectionName(title) {
+  const t = String(title).trim();
+  const m = t.match(/^awards?\s*[(\-:]\s*(.+?)\)?$/i);
+  if (m) return m[1].trim();
+  if (/^awards?$/i.test(t)) return "Main";
+  return t;
+}
+
+/**
+ * Reads an awards area (the columns to the right of the stats table, in any position).
+ * A row with one filled cell starts a new block. A row with two or more is "AWARD  WINNER".
+ * Blank rows are ignored, so several stacked blocks (League, Carabao Cup, FA Cup...) all work.
+ */
+export function parseAwards(rows, tab) {
+  const out = [];
+  let section = "Main";
+  rows.forEach((row, ri) => {
+    if (!Array.isArray(row)) return;
+    const cells = row.map(c => String(c == null ? "" : c).trim()).filter(Boolean);
+    if (!cells.length) return;
+    if (cells.length === 1) {
+      section = sectionName(cells[0]);
+      return;
+    }
+    out.push({ tab, rowNo: ri + 1, section, award: cells[0], winner: cells.slice(1).join(", ") });
+  });
+  return out;
+}
+
+/** Every award whose winner matches the query, across all sheets, in A-Z sheet order. */
+export function searchAwards(sources, query) {
+  const nq = norm(query);
+  const out = [];
+  if (!nq) return out;
+  const ordered = [...sources].sort((a, b) => collator.compare(a.label, b.label));
+  for (const s of ordered) {
+    if (s.status !== "ok") continue;
+    for (const a of s.awards || []) {
+      for (const item of parseAwards(a.rows, a.tab)) {
+        if (norm(item.winner).includes(nq)) out.push({ ...item, sheet: s.label });
+      }
+    }
+  }
+  return out;
 }

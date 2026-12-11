@@ -68,4 +68,9 @@ tr.total td{font-weight:700;border-top:2px solid var(--fg);border-bottom:none;ba
 .summary{font-family:var(--font-display);font-size:1.15rem;margin:16px 0 12px}
 #out{margin-top:8px}
 code{font-size:.9em}
+h2.awh{margin-top:28px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+table.awt{min-width:560px}
+table.awt th,table.awt td{text-align:left}
+table.awt td:first-child{white-space:normal}
 [hidden]{display:none!important}

@@ -85,3 +85,61 @@ test("two different names matching raises a warning", () => {
   const r = searchTables([{ label: "A", status: "ok", tables: [{ tab: "T", rows }] }], "olmo");
   assert.ok(r.notes[0].text.startsWith("More than one player name matched"));
 });
+
+import { parseAwards, searchAwards, sectionName, collator } from "../public/js/parse.js";
+
+// Mirrors the PL sheet: stacked blocks, merged titles (only the first cell has text), blank spacer rows.
+const plAwards = [
+  ["AWARDS (PL)"], [], [],
+  ["GOLDEN BALL", "Aheyn Siddiqui"],
+  ["MVP", "Jude Bellingham"],
+  ["AWARDS (Carabao Cup)"], [],
+  ["GOLDEN BALL", "Dani Olmo"],
+  ["GOLDEN BOOT", "Dani Olmo"],
+  ["GOLDEN GLOVES", "Unaí Simón"],
+  ["AWARDS (FA Cup)"], [], [],
+  ["GOLDEN BALL", "Dani Olmo"],
+  ["GOLDEN BOOT", "Erling Haaland"],
+  ["COMMUNITY SHIELD FINAL"], [],
+  ["MOST GOALS", "Dani Olmo"],
+];
+// Mirrors a normal sheet: one block titled just AWARDS.
+const plainAwards = [["AWARDS"], [], [], ["GOLDEN BALL", "Arda Güler"], ["ATTACKER OF THE SEASON", "Dani Olmo"]];
+
+test("section titles are cleaned up", () => {
+  assert.equal(sectionName("AWARDS (Carabao Cup)"), "Carabao Cup");
+  assert.equal(sectionName("AWARDS (PL)"), "PL");
+  assert.equal(sectionName("AWARDS"), "Main");
+  assert.equal(sectionName("COMMUNITY SHIELD FINAL"), "COMMUNITY SHIELD FINAL");
+});
+
+test("stacked award blocks are read with the right competition", () => {
+  const a = parseAwards(plAwards, "Stats");
+  assert.equal(a.length, 8);
+  assert.deepEqual(a.map(x => x.section).filter((v, i, arr) => arr.indexOf(v) === i), ["PL", "Carabao Cup", "FA Cup", "COMMUNITY SHIELD FINAL"]);
+  assert.equal(a.find(x => x.award === "GOLDEN GLOVES").section, "Carabao Cup");
+});
+
+test("awards for a player are found across sheets, ignoring accents, in A-Z order", () => {
+  const sources = [
+    { label: "Season 10", status: "ok", awards: [{ tab: "Stats", rows: plainAwards }] },
+    { label: "Season 2", status: "ok", awards: [{ tab: "Stats", rows: plAwards }] },
+    { label: "Season 3", status: "ok", awards: [] },
+  ];
+  const found = searchAwards(sources, "olmo");
+  assert.equal(found.length, 5);
+  assert.deepEqual([...new Set(found.map(f => f.sheet))], ["Season 2", "Season 10"]);
+  assert.equal(searchAwards(sources, "unai simon").length, 1);
+  assert.equal(searchAwards(sources, "").length, 0);
+});
+
+test("sheets sort A-Z with numbers in natural order", () => {
+  const names = ["Season 10", "Season 2", "Premier League", "Carabao"];
+  assert.deepEqual(names.sort(collator.compare), ["Carabao", "Premier League", "Season 2", "Season 10"]);
+});
+
+test("stat results come back in A-Z sheet order", () => {
+  const mk = label => ({ label, status: "ok", tables: [{ tab: "T", rows: [HEAD, [1, "Dani Olmo", 1, 1, 2, 1, 2, 0, 0]] }] });
+  const r = searchTables([mk("Season 3"), mk("Alpha"), mk("Season 1")], "olmo");
+  assert.deepEqual(r.results.map(x => x.sheet), ["Alpha", "Season 1", "Season 3"]);
+});
