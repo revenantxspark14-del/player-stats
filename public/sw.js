@@ -1,8 +1,8 @@
 // Caches the app shell so the page opens instantly and installs as an app.
 // Google sign-in and API calls are never cached or touched.
-const CACHE = "player-stats-v3";
+const CACHE = "player-stats-v4";
 const SHELL = [
-  "./", "index.html", "js/matches.js", "js/oppview.js", "style.css", "manifest.webmanifest",
+  "./", "index.html", "js/matches.js", "js/clubs.js", "js/oppview.js", "style.css", "manifest.webmanifest",
   "js/app.js", "js/parse.js", "js/google.js", "js/config.js",
   "icons/icon-192.png", "icons/icon-512.png",
 ];

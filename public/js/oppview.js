@@ -1,11 +1,16 @@
 import * as G from "./google.js";
 import * as M from "./matches.js";
+import * as C from "./clubs.js";
 import { RANGE_RE, rangeStartRow } from "./parse.js";
 
 const root = document.getElementById("opp");
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 let found = [], ignored = [], msg = "", sort = ["club", 1], pick = "", from = "", to = "", by = "gw", review = false;
+let clubsOpen = false, editing = ["", ""], clubMsg = "";
+// Move spellings saved by the earlier version into the club list.
+get("ps.alias", "").split("\n").map(l => l.split("=")).filter(p => p.length === 2).forEach(([a, b]) => C.setAlias(a.trim(), b.trim()));
+set("ps.alias", "");
 let picking = false, files = [], query = "", next = "";
 const chosen = () => get("ps.oppsheets", null) ?? get("ps.selected", []);
 const range = () => get("ps.opprange", "A29:F67");
@@ -34,9 +39,9 @@ function options() {
       files.map(f => h("label", { className: "check" }, h("input", { type: "checkbox", checked: sel.some(s => s.id === f.id), onchange: e => toggle(f, e.target.checked) }), f.name)),
       h("div", { className: "row" }, next ? button("Show more", () => pickSheets(true)) : null, button("Done", () => { picking = false; draw(); }))) : null,
     h("div", { className: "row top-align" },
-      text("Range (optional)", range(), "Whole tab", v => { set("ps.opprange", v.replace(/\s/g, "")); reset(); }),
+      text("Start range (optional)", range(), "Whole tab", v => { set("ps.opprange", v.replace(/\s/g, "")); reset(); }),
       text("Only these tabs (optional)", get("ps.opptabs", ""), "All tabs", v => { set("ps.opptabs", v); reset(); })),
-    h("p", { className: "hint" }, "The range applies to every tab. Clear it to read whole tabs."),
+    h("p", { className: "hint" }, "Reading starts at the first cell and continues to the last row and column with data."),
   ];
 }
 
@@ -72,8 +77,28 @@ async function load() {
   draw();
 }
 
+function clubPanel() {
+  const alias = h("input", { type: "text", value: editing[0], placeholder: "Alias, e.g. Gunners" });
+  const club = h("input", { type: "text", value: editing[1], placeholder: "Club" });
+  club.setAttribute("list", "clubs");
+  const unknown = [...new Set(found.map(m => m.opp).filter(n => n && !C.known(n)))];
+  const edit = (a, c) => { editing = [a, c]; clubMsg = ""; draw(); };
+  return h("section", {}, h("details", { open: clubsOpen, ontoggle: e => (clubsOpen = e.target.open) },
+    h("summary", {}, `Club names (${unknown.length} not recognised)`),
+    unknown.map(n => h("div", { className: "row" }, n, button("Match to a club", () => edit(n, "")), button("It is its own club", () => { C.setAlias(n, n); draw(); }))),
+    h("datalist", { id: "clubs" }, C.clubs().map(c => h("option", { value: c }))),
+    h("div", { className: "row" }, alias, club, button("Save alias", () => {
+      // When editing a saved alias, the old one is replaced.
+      clubMsg = C.setAlias(alias.value, club.value, editing[1] ? editing[0] : "");
+      if (!clubMsg) editing = ["", ""];
+      draw();
+    }, "primary")),
+    h("p", { className: "hint err", textContent: clubMsg }),
+    grid(["Alias", "Club", ""], C.aliases().map(([a, c]) => [a, c, h("span", {}, button("Edit", () => edit(a, c)), button("Delete", () => { C.removeAlias(a); draw(); }))]))));
+}
+
 function draw() {
-  const all = M.prepare(found, get("ps.oppfix", {}), get("ps.alias", ""));
+  const all = M.prepare(found, get("ps.oppfix", {}));
   const used = all.filter(m => m.use);
   const bad = (from && to && +from > +to) || [from, to].some(v => v && +v < 1);
   const ranged = from !== "" || to !== "";
@@ -85,6 +110,7 @@ function draw() {
     options(),
     h("div", { className: "row" }, button(found.length ? "Reload matches" : "Load matches", load, "primary"), found.length ? button(`Check fixtures (${used.length} used, ${flagged} flagged)`, () => { review = !review; draw(); }) : null),
     h("p", { className: "hint err", textContent: msg })));
+  root.append(clubPanel());
   if (!found.length) return;
 
   if (review) {
@@ -92,9 +118,7 @@ function draw() {
     const edit = (m, k, numeric) => h("input", { type: numeric ? "number" : "text", value: m[k] ?? "", style: numeric ? "width:64px" : "", onchange: e => save(m, { [k]: numeric ? (e.target.value === "" ? null : +e.target.value) : e.target.value.trim() }) });
     root.append(h("section", {}, h("h3", {}, "Detected fixtures"),
       grid(["Use", "GW", "Opponent", "City", "Opp", "Source", "Review"], [...all].sort((a, b) => !!b.note - !!a.note).map(m =>
-        [h("input", { type: "checkbox", checked: m.use, onchange: e => save(m, { use: e.target.checked }) }), edit(m, "gw", true), edit(m, "opp"), edit(m, "f", true), edit(m, "a", true), m.where, m.note])),
-      h("p", {}, "Same club spelled two ways? One per line, like: Spurs = Tottenham"),
-      h("textarea", { rows: 3, value: get("ps.alias", ""), onchange: e => { set("ps.alias", e.target.value); draw(); } }),
+        [h("input", { type: "checkbox", checked: m.use, onchange: e => save(m, { use: e.target.checked }) }), edit(m, "gw", true), edit(m, "opp"), edit(m, "f", true), edit(m, "a", true), `${m.where} (${m.raw})`, m.note])),
       h("details", {}, h("summary", {}, `Ignored rows (${ignored.length})`), ignored.map(r => h("p", { className: "hint" }, `${r.tab} row ${r.row}: ${r.text}`)))));
   }
 

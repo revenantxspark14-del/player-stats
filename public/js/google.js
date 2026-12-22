@@ -103,7 +103,7 @@ export async function readSheet(id, cfg, startRow) {
     if (!tabs.length) throw new Error("None of the tabs you listed exist in this sheet.");
   }
   const quote = t => "'" + t.replace(/'/g, "''") + "'";
-  const ranges = tabs.map(t => (cfg.range ? quote(t) + "!" + cfg.range : quote(t)));
+  const ranges = tabs.map(t => (quote(t)));
   const base = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(id) + "/values:batchGet?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE&";
   const data = await api(base + ranges.map(r => "ranges=" + encodeURIComponent(r)).join("&"));
   const vr = data.valueRanges || [];
@@ -121,9 +121,17 @@ export async function readSheet(id, cfg, startRow) {
       if (e instanceof AuthError) throw e;
     }
   }
+  // A range only sets where reading starts. It always runs to the last row and column with data,
+  // and a start beyond the data reads the whole tab.
+  const first = String(cfg.range || "").match(/^[A-Za-z]+/);
+  const col = first ? [...first[0].toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 : 0;
+  const cut = rows => {
+    const inside = startRow < rows.length && rows.slice(startRow).some(r => r.slice(col).some(Boolean));
+    return inside ? { off: startRow, rows: rows.slice(startRow).map(r => r.slice(col)) } : { off: 0, rows };
+  };
   return {
     title,
-    tables: tabs.map((tab, i) => ({ tab, off: startRow, rows: (vr[i] && vr[i].values) || [] })),
+    tables: tabs.map((tab, i) => ({ tab, ...cut((vr[i] && vr[i].values) || []) })),
     awards,
   };
 }

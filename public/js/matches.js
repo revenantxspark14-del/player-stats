@@ -1,8 +1,8 @@
+import { canon, key } from "./clubs.js";
 // Match engine: finds fixtures in either sheet layout. f = Manchester City goals, a = opponent goals.
-const CITY = /^(man(chester)?\.?\s*city|mcfc)(\s*f\.?c\.?)?$/i;
 const SCORE = /^(\d{1,2})\s*[-–—]\s*(\d{1,2})(\s*\(.*\)|\s*aet)?$/i;
 const GW = /^(gw|gp|md|no\.?|match( ?no\.?| number)?|game ?week)$/i;
-export const key = s => String(s).toLowerCase().replace(/\b(a?fc|cf)\b/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+const CITY = v => canon(v) === "Manchester City";
 const name = s => /\p{L}/u.test(s) && !SCORE.test(s);
 
 export function parseMatches(rows, src) {
@@ -10,7 +10,7 @@ export function parseMatches(rows, src) {
   let cols = null, gwCol = -1, label = null;
   const text = rows.map(r => r.map(v => String(v ?? "").trim()));
   const head = text.some(r => r.some(v => /^(opponents?|opposition)$/i.test(v)));
-  if (!head && !text.some(r => r.some(v => CITY.test(v)))) {
+  if (!head && !text.some(r => r.some(v => CITY(v)))) {
     const n = [];
     text.forEach(r => r.forEach((v, j) => SCORE.test(v) && (n[j] = (n[j] || 0) + 1)));
     const res = n.indexOf(Math.max(...n.filter(Boolean)));
@@ -31,13 +31,13 @@ export function parseMatches(rows, src) {
     if (o >= 0 && r >= 0) { cols = { o, r }; return; }
     const tag = c.join(" ").match(/^(?:gw|md|match|game ?week)\s*(\d+)$/i);
     if (tag) { label = +tag[1]; return; }
-    const city = c.findIndex(v => CITY.test(v));
+    const city = c.findIndex(v => CITY(v));
     const s = c.findIndex(v => SCORE.test(v));
     let opp = "", score = null, flip = false;
     if (city >= 0) {
       // Team row: the other team is on the far side of the score from City.
       const side = s < 0 ? c.filter((v, j) => j !== city && name(v)) : (city < s ? c.slice(s + 1) : c.slice(0, s).reverse()).filter(name);
-      opp = side.find(v => !CITY.test(v) && !/^(v|vs\.?)$/i.test(v)) || "";
+      opp = side.find(v => !CITY(v) && !/^(v|vs\.?)$/i.test(v)) || "";
       if (!opp && s < 0) return ignored.push({ row: i + 1 + (src.off || 0), tab: src.tab, text: c.filter(Boolean).join(" | ") });
       flip = s >= 0 && city > s;
       score = s >= 0 ? c[s].match(SCORE) : null;
@@ -59,19 +59,19 @@ export function parseMatches(rows, src) {
   return { out, ignored };
 }
 
-/** Applies your corrections, spelling aliases and duplicate detection. */
-export function prepare(found, fixes = {}, aliases = "") {
-  const alias = new Map(aliases.split("\n").map(l => l.split("=")).filter(p => p.length === 2).map(([a, b]) => [key(a), b.trim()]));
+/** Applies your corrections, club names and duplicate detection. */
+export function prepare(found, fixes = {}) {
   const names = new Map(), seen = new Set();
   return found.map(m => {
     const x = { ...m, ...fixes[m.id] };
-    const n = alias.get(key(x.opp)) || x.opp;
+    x.raw = x.opp;
+    const n = canon(x.opp);
     if (!names.has(key(n))) names.set(key(n), n);
     x.opp = names.get(key(n)) || "";
     const d = x.gw == null ? null : [x.sheet, x.gw, key(x.opp), x.f, x.a].join("~");
     const dup = d && seen.has(d);
     if (d) seen.add(d);
-    const ok = x.opp && !CITY.test(x.opp) && Number.isInteger(x.f) && Number.isInteger(x.a);
+    const ok = x.opp && !CITY(x.opp) && Number.isInteger(x.f) && Number.isInteger(x.a);
     x.note = !ok ? m.note || "Check opponent and score" : dup ? "Possible duplicate" : "";
     x.use = !!ok && (fixes[m.id]?.use ?? !dup);
     return x;
