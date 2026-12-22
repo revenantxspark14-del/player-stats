@@ -24,6 +24,8 @@
     </div>
   </header>
 
+  <nav class="row" aria-label="Sections"><button type="button" id="t1">Player stats</button><button type="button" id="t2">Opponent statistics</button></nav>
+  <div id="players">
   <section id="setup" hidden class="warnbox">
     <h2>One-time setup needed</h2>
     <p>This copy has no Google Client ID yet. Open <code>public/js/config.js</code>, paste your Client ID, and publish again. The README walks through it in five steps.</p>
@@ -68,7 +70,13 @@
     <p class="hint err" id="status" role="status"></p>
     <div id="out"><p class="empty">Choose your sheets, then search.</p></div>
   </section>
+  </div>
+  <div id="opp" hidden></div>
 </main>
 <script type="module" src="js/app.js"></script>
+<script type="module">import "./js/oppview.js";
+const [t1,t2,p,o]=["t1","t2","players","opp"].map(i=>document.getElementById(i));
+const show=x=>{p.hidden=x;o.hidden=!x;t1.className=x?"":"primary";t2.className=x?"primary":""};
+t1.onclick=()=>show(false);t2.onclick=()=>show(true);show(false);</script>
 </body>
 </html>
