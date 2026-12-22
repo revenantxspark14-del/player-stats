@@ -1,10 +1,44 @@
 import * as G from "./google.js";
 import * as M from "./matches.js";
+import { RANGE_RE, rangeStartRow } from "./parse.js";
 
 const root = document.getElementById("opp");
 const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 let found = [], ignored = [], msg = "", sort = ["club", 1], pick = "", from = "", to = "", by = "gw", review = false;
+let picking = false, files = [], query = "", next = "";
+const chosen = () => get("ps.oppsheets", null) ?? get("ps.selected", []);
+const range = () => get("ps.opprange", "A29:F67");
+const reset = () => { found = []; ignored = []; msg = "Settings changed. Press Load matches."; draw(); };
+
+async function pickSheets(more) {
+  try {
+    if (!G.isSignedIn()) await G.signIn();
+    const r = await G.listSheets({ query, pageToken: more ? next : "" });
+    files = more ? [...files, ...r.files] : r.files;
+    next = r.nextPageToken || "";
+    picking = true; msg = "";
+  } catch (e) { msg = e.message; }
+  draw();
+}
+
+function options() {
+  const sel = chosen();
+  const toggle = (f, on) => { set("ps.oppsheets", on ? [...chosen(), { id: f.id, name: f.name }] : chosen().filter(s => s.id !== f.id)); reset(); };
+  const text = (label, value, placeholder, on) => h("div", { className: "field" }, h("label", {}, label), h("input", { type: "text", value, placeholder, onchange: e => on(e.target.value) }));
+  return [
+    h("div", { className: "row" }, button("Select sheets", () => pickSheets(false), "primary")),
+    h("p", { className: "hint" }, sel.length ? "Selected: " + sel.map(s => s.name).join(", ") : "No sheets selected."),
+    picking ? h("div", { className: "picker" },
+      text("Search your sheets by name", query, "e.g. Season", v => { query = v; pickSheets(false); }),
+      files.map(f => h("label", { className: "check" }, h("input", { type: "checkbox", checked: sel.some(s => s.id === f.id), onchange: e => toggle(f, e.target.checked) }), f.name)),
+      h("div", { className: "row" }, next ? button("Show more", () => pickSheets(true)) : null, button("Done", () => { picking = false; draw(); }))) : null,
+    h("div", { className: "row top-align" },
+      text("Range (optional)", range(), "Whole tab", v => { set("ps.opprange", v.replace(/\s/g, "")); reset(); }),
+      text("Only these tabs (optional)", get("ps.opptabs", ""), "All tabs", v => { set("ps.opptabs", v); reset(); })),
+    h("p", { className: "hint" }, "The range applies to every tab. Clear it to read whole tabs."),
+  ];
+}
 
 function h(tag, attrs, ...kids) {
   const e = Object.assign(document.createElement(tag), attrs);
@@ -15,22 +49,24 @@ const grid = (head, rows) => h("div", { style: "overflow-x:auto" }, h("table", {
 const button = (text, onclick, className = "") => h("button", { type: "button", textContent: text, onclick, className });
 
 async function load() {
-  const sheets = get("ps.selected", []);
-  if (!sheets.length) return (msg = "Choose your match sheets on the Player stats tab first."), draw();
+  const sheets = chosen(), area = range();
+  const tabs = get("ps.opptabs", "").split(",").map(t => t.trim()).filter(Boolean);
+  if (!sheets.length) return (msg = "Press Select sheets first."), draw();
+  if (area && !RANGE_RE.test(area)) return (msg = `“${area}” isn't a valid range. Use a form like A29:F67, or clear it.`), draw();
   try {
     if (!G.isSignedIn()) await G.signIn();
     msg = "Reading sheets…"; draw();
-    const next = [], skipped = [], failed = [];
+    const all = [], skipped = [], failed = [];
     for (const s of sheets) {
       try {
-        const r = await G.readSheet(s.id, { range: "", tabs: [], awardsFrom: "" }, 0);
+        const r = await G.readSheet(s.id, { range: area, tabs, awardsFrom: "" }, rangeStartRow(area));
         for (const t of r.tables) {
-          const p = M.parseMatches(t.rows, { id: s.id, title: r.title, tab: t.tab });
-          next.push(...p.out); skipped.push(...p.ignored);
+          const p = M.parseMatches(t.rows, { id: s.id, title: r.title, tab: t.tab, off: t.off });
+          all.push(...p.out); skipped.push(...p.ignored);
         }
       } catch (e) { failed.push(`${s.name}: ${e.message}`); }
     }
-    found = next; ignored = skipped;
+    found = all; ignored = skipped;
     msg = failed.length ? "Not included — " + failed.join("; ") : found.length ? "" : "No fixtures found in the selected sheets.";
   } catch (e) { msg = e.message; }
   draw();
@@ -46,6 +82,7 @@ function draw() {
   const flagged = all.filter(m => m.note).length;
   root.replaceChildren(h("section", {},
     h("h2", {}, "Manchester City against every opponent"),
+    options(),
     h("div", { className: "row" }, button(found.length ? "Reload matches" : "Load matches", load, "primary"), found.length ? button(`Check fixtures (${used.length} used, ${flagged} flagged)`, () => { review = !review; draw(); }) : null),
     h("p", { className: "hint err", textContent: msg })));
   if (!found.length) return;

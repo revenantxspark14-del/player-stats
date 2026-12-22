@@ -8,6 +8,19 @@ const name = s => /\p{L}/u.test(s) && !SCORE.test(s);
 export function parseMatches(rows, src) {
   const out = [], ignored = [];
   let cols = null, gwCol = -1, label = null;
+  const text = rows.map(r => r.map(v => String(v ?? "").trim()));
+  const head = text.some(r => r.some(v => /^(opponents?|opposition)$/i.test(v)));
+  if (!head && !text.some(r => r.some(v => CITY.test(v)))) {
+    const n = [];
+    text.forEach(r => r.forEach((v, j) => SCORE.test(v) && (n[j] = (n[j] || 0) + 1)));
+    const res = n.indexOf(Math.max(...n.filter(Boolean)));
+    for (let j = res - 1; j >= 0; j--) {
+      if (!text.some(r => name(r[j] || ""))) continue;
+      cols = { o: j, r: res };
+      for (let k = j - 1; k >= 0; k--) if (text.some(r => /^\d+$/.test(r[k] || ""))) gwCol = k;
+      break;
+    }
+  }
   rows.forEach((raw, i) => {
     const c = raw.map(v => String(v ?? "").trim());
     if (!c.some(Boolean)) return;
@@ -25,7 +38,7 @@ export function parseMatches(rows, src) {
       // Team row: the other team is on the far side of the score from City.
       const side = s < 0 ? c.filter((v, j) => j !== city && name(v)) : (city < s ? c.slice(s + 1) : c.slice(0, s).reverse()).filter(name);
       opp = side.find(v => !CITY.test(v) && !/^(v|vs\.?)$/i.test(v)) || "";
-      if (!opp && s < 0) return ignored.push({ row: i + 1, tab: src.tab, text: c.filter(Boolean).join(" | ") });
+      if (!opp && s < 0) return ignored.push({ row: i + 1 + (src.off || 0), tab: src.tab, text: c.filter(Boolean).join(" | ") });
       flip = s >= 0 && city > s;
       score = s >= 0 ? c[s].match(SCORE) : null;
     } else if (cols && c[cols.o] && name(c[cols.o])) {
@@ -33,13 +46,13 @@ export function parseMatches(rows, src) {
       score = (c[cols.r] || "").match(SCORE);
       if (!score && !c[cols.r] && !(gwCol >= 0 && /\d/.test(c[gwCol] || ""))) opp = "";
     }
-    if (!opp && !(cols && city < 0 && s === cols.r)) return ignored.push({ row: i + 1, tab: src.tab, text: c.filter(Boolean).join(" | ") });
+    if (!opp && !(cols && city < 0 && s === cols.r)) return ignored.push({ row: i + 1 + (src.off || 0), tab: src.tab, text: c.filter(Boolean).join(" | ") });
     const inline = c.map(v => v.match(/^(?:gw|md|match)\s*(\d+)$/i)).find(Boolean);
     const num = gwCol >= 0 && /^\d+$/.test(c[gwCol]) ? +c[gwCol] : inline ? +inline[1] : city >= 0 && /^\d+$/.test(c.find(Boolean)) ? +c.find(Boolean) : label;
     label = null;
     out.push({
-      id: [src.id, src.tab, i + 1, c.join("|")].join("~"), sheet: src.id, where: `${src.title} / ${src.tab} row ${i + 1}`,
-      row: i + 1, gw: num, opp, f: score ? +score[flip ? 2 : 1] : null, a: score ? +score[flip ? 1 : 2] : null,
+      id: [src.id, src.tab, i + 1, c.join("|")].join("~"), sheet: src.id, where: `${src.title} / ${src.tab} row ${i + 1 + (src.off || 0)}`,
+      row: i + 1 + (src.off || 0), gw: num, opp, f: score ? +score[flip ? 2 : 1] : null, a: score ? +score[flip ? 1 : 2] : null,
       note: !opp ? "No opponent name" : !score ? "Missing or invalid score" : "",
     });
   });

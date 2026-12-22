@@ -11,3 +11,8 @@ test("both layouts, City's view, metadata ignored", () => {
   assert.equal(all.filter(m => m.note).length, 1);
   assert.equal(b.ignored.length, 2);
 });
+
+test("a range that starts below the header still reads", () => {
+  const p = parseMatches([["1", "Arsenal", "", "3-1"], ["2", "Spurs", "", "0-0"]], { ...src, off: 29 });
+  assert.deepEqual(p.out.map(m => [m.gw, m.opp, m.f, m.a, m.row]), [[1, "Arsenal", 3, 1, 30], [2, "Spurs", 0, 0, 31]]);
+});
